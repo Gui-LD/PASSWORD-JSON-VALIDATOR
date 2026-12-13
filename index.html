@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Senhas e JSON</title>
+<meta name="claude:search" content="Ferramenta de bancada com duas abas: gerador de senhas aleatórias (tamanho, números, símbolos, medidor de força, copiar) e formatador/validador de JSON (indentar, minificar, erro com linha e coluna). Tudo roda no navegador, sem enviar dados. Parecido com um gerador de senhas e um JSON lint.">
+<style>
+/* Layout: cabeçalho compacto, abas, um painel de trabalho por aba. Mono para dados, sans do sistema para o resto. */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#18202b; --muted:#5d6978; --line:#d9dfe7;
+  --accent:#2f54d4; --accent-ink:#ffffff; --accent-soft:#e6ebfb;
+  --good:#1f8a4c; --warn:#b7791f; --bad:#c62f3b; --bad-soft:#fde8ea; --good-soft:#e3f4ea;
+  --code:#f8f9fb;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Liberation Mono",Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12161c; --panel:#1a2029; --ink:#e7ebf1; --muted:#97a2b1; --line:#2c3541;
+  --accent:#7c97ff; --accent-ink:#0e1424; --accent-soft:#222c4d;
+  --good:#4cc38a; --warn:#e0a84a; --bad:#ff7b86; --bad-soft:#3a1f25; --good-soft:#17302299;
+  --code:#151a21; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#12161c; --panel:#1a2029; --ink:#e7ebf1; --muted:#97a2b1; --line:#2c3541;
+  --accent:#7c97ff; --accent-ink:#0e1424; --accent-soft:#222c4d;
+  --good:#4cc38a; --warn:#e0a84a; --bad:#ff7b86; --bad-soft:#3a1f25; --good-soft:#17302299;
+  --code:#151a21; color-scheme:dark;}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans)}
+h1,h2{text-wrap:balance;margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.wrap{max-width:880px;margin:0 auto;padding:28px 16px 48px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;margin-bottom:18px}
+header h1{font-size:22px;letter-spacing:-.01em}
+header p{margin:0;color:var(--muted);font-size:13px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px}
+.tab{appearance:none;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px;font:inherit;font-weight:600;color:var(--muted);cursor:pointer}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.btn{appearance:none;font:inherit;font-weight:600;font-size:14px;padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.link{border:0;background:none;color:var(--accent);padding:8px 4px;font-weight:500}
+[hidden]{display:none!important}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Senhas e JSON</h1>
+    <p>Tudo roda neste navegador. Nada é enviado para fora.</p>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Ferramentas">
+    <button class="tab" role="tab" id="tab-senhas" aria-controls="painel-senhas" aria-selected="true">Gerador de senhas</button>
+    <button class="tab" role="tab" id="tab-json" aria-controls="painel-json" aria-selected="false">Formatador de JSON</button>
+  </div>
+
+  <section id="painel-senhas" role="tabpanel" aria-labelledby="tab-senhas">
+    <style>
+      .out{display:flex;gap:8px;flex-wrap:wrap}
+      .out input{flex:1 1 260px;min-width:0;font:600 20px/1.3 var(--mono);letter-spacing:.02em;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--code);color:var(--ink)}
+      .meter{margin-top:14px}
+      .segs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+      .segs i{height:8px;border-radius:4px;background:var(--line);transition:background .2s}
+      .meter-row{display:flex;justify-content:space-between;gap:12px;margin-top:8px;font-size:13px;color:var(--muted)}
+      .meter-row b{color:var(--ink)}
+      .opts{margin-top:20px;display:grid;gap:18px}
+      .len{display:grid;grid-template-columns:1fr auto;gap:8px 14px;align-items:center}
+      .len label{font-weight:600}
+      .len input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--accent)}
+      .len input[type=number]{width:72px;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--code);color:var(--ink)}
+      .checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 18px}
+      .checks label{display:flex;gap:10px;align-items:center;cursor:pointer}
+      .checks input{width:18px;height:18px;accent-color:var(--accent)}
+      .checks small{color:var(--muted);font-family:var(--mono)}
+      .note{margin:14px 0 0;font-size:13px;color:var(--muted)}
+    </style>
+    <div class="card">
+      <div class="out">
+        <input id="senha" type="text" spellcheck="false" autocomplete="off" aria-label="Senha" value="">
+        <button class="btn" id="novaSenha" type="button">Gerar outra</button>
+        <button class="btn primary" id="copiarSenha" type="button">Copiar</button>
+      </div>
+      <div class="meter" aria-live="polite">
+        <div class="segs" id="segs"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="meter-row"><span>Força: <b id="forcaTxt">-</b></span><span id="forcaBits">-</span></div>
+      </div>
+      <div class="opts">
+        <div class="len">
+          <label for="tam">Tamanho</label>
+          <input id="tamNum" type="number" min="4" max="128" value="20" aria-label="Tamanho em caracteres">
+          <input id="tam" type="range" min="4" max="128" value="20">
+        </div>
+        <div class="checks">
+          <label><input type="checkbox" id="optMin" checked> Minúsculas <small>a-z</small></label>
+          <label><input type="checkbox" id="optMai" checked> Maiúsculas <small>A-Z</small></label>
+          <label><input type="checkbox" id="optNum" checked> Números <small>0-9</small></label>
+          <label><input type="checkbox" id="optSim" checked> Símbolos <small>!@#$%</small></label>
+          <label><input type="checkbox" id="optAmb"> Evitar ambíguos <small>Il1O0|</small></label>
+        </div>
+      </div>
+      <p class="note">Você também pode digitar ou colar uma senha no campo acima para ver a força estimada. A estimativa considera tamanho, tipos de caractere e repetições; não substitui um gerenciador de senhas.</p>
+    </div>
+  </section>
+
+  <section id="painel-json" role="tabpanel" aria-labelledby="tab-json" hidden>
+    <style>
+      .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+      .bar .sp{flex:1}
+      .bar select{font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink)}
+      .bar label.inl{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+      .editor{display:grid;grid-template-columns:auto 1fr;height:420px;border:1px solid var(--line);border-radius:8px;background:var(--code);overflow:hidden;font:13px/20px var(--mono);tab-size:4}
+      .editor.bad{border-color:var(--bad)}
+      .gutter{margin:0;padding:10px 10px 10px 12px;text-align:right;color:var(--muted);overflow:hidden;border-right:1px solid var(--line);user-select:none;min-width:44px;font:inherit}
+      .gutter .bad{color:var(--bad);font-weight:700}
+      .stack{position:relative;min-width:0}
+      .back,.stack textarea{position:absolute;inset:0;margin:0;padding:10px 12px;font:inherit;white-space:pre;tab-size:4;border:0;width:100%;height:100%}
+      .back{overflow:hidden;color:transparent;pointer-events:none}
+      .back .eline{display:inline-block;min-width:100%;background:var(--bad-soft)}
+      .back mark{background:var(--bad);color:transparent;border-radius:2px;outline:2px solid var(--bad)}
+      .stack textarea{background:transparent;color:var(--ink);resize:none;outline:none;overflow:auto}
+      .status{margin-top:12px;border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:var(--panel)}
+      .status.ok{border-color:var(--good);background:var(--good-soft)}
+      .status.err{border-color:var(--bad);background:var(--bad-soft)}
+      .pill{display:inline-block;font-weight:700;font-size:13px;margin-right:8px}
+      .ok .pill{color:var(--good)} .err .pill{color:var(--bad)}
+      .status .msg{margin:6px 0 0}
+      .status pre{margin:10px 0 0;padding:8px 10px;background:var(--code);border:1px solid var(--line);border-radius:6px;font:12.5px/1.5 var(--mono);overflow-x:auto;color:var(--ink)}
+      .status .caret{color:var(--bad);font-weight:700}
+      .status .row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}
+      .meta{color:var(--muted);font-size:13px}
+    </style>
+    <div class="card">
+      <div class="bar">
+        <button class="btn primary" id="btnFormatar" type="button">Formatar</button>
+        <button class="btn" id="btnMinificar" type="button">Minificar</button>
+        <select id="indent" aria-label="Indentação">
+          <option value="2">2 espaços</option>
+          <option value="4">4 espaços</option>
+          <option value="tab">Tab</option>
+        </select>
+        <label class="inl"><input type="checkbox" id="autoColar" checked> Formatar ao colar</label>
+        <span class="sp"></span>
+        <button class="btn" id="btnCopiarJson" type="button">Copiar</button>
+        <button class="btn link" id="btnLimpar" type="button">Limpar</button>
+      </div>
+      <div class="editor" id="editor">
+        <pre class="gutter" id="gutter" aria-hidden="true"></pre>
+        <div class="stack">
+          <div class="back" id="back" aria-hidden="true"></div>
+          <textarea id="json" spellcheck="false" wrap="off" autocomplete="off" aria-label="Texto JSON" aria-describedby="status"></textarea>
+        </div>
+      </div>
+      <div class="status" id="status" aria-live="polite"></div>
+      <div class="bar" style="margin:10px 0 0">
+        <button class="btn link" id="exOk" type="button">Inserir exemplo válido</button>
+        <button class="btn link" id="exErro" type="button">Inserir exemplo com erro</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script id="core">
+/* Funções puras: validação de JSON com posição e geração/estimativa de senhas. */
+function checkJSON(s){
+  var i=0,n=s.length;
+  function err(msg,pos){throw {msg:msg,pos:pos};}
+  function ws(){while(i<n){var c=s.charCodeAt(i);if(c===32||c===9||c===10||c===13)i++;else break;}}
+  function str(){
+    var start=i;i++;
+    while(i<n){
+      var c=s[i];
+      if(c==='"'){i++;return;}
+      if(c==='\\'){
+        var e=s[i+1];
+        if(e==='u'){
+          if(!/^[0-9a-fA-F]{4}$/.test(s.substr(i+2,4)))err('Sequência \\u inválida: esperados 4 dígitos hexadecimais',i);
+          i+=6;
+        }else if('"\\/bfnrt'.indexOf(e)>=0&&e!==undefined){i+=2;}
+        else err('Escape inválido "\\'+(e===undefined?'':e)+'" em texto',i);
+        continue;
+      }
+      if(s.charCodeAt(i)<32)err('Quebra de linha ou caractere de controle dentro de um texto; use \\n',i);
+      i++;
+    }
+    err('Texto entre aspas não foi fechado',start);
+  }
+  function num(){
+    var re=/-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/y;re.lastIndex=i;
+    var m=re.exec(s);
+    if(!m)err('Número inválido',i);
+    i+=m[0].length;
+  }
+  function lit(w){
+    if(s.substr(i,w.length)===w){i+=w.length;return;}
+    err('Valor inesperado; esperado "'+w+'"',i);
+  }
+  function val(){
+    ws();
+    if(i>=n)err('Fim inesperado: falta um valor',n);
+    var c=s[i];
+    if(c==='{')return obj();
+    if(c==='[')return arr();
+    if(c==='"')return str();
+    if(c==='-'||(c>='0'&&c<='9'))return num();
+    if(c==='t')return lit('true');
+    if(c==='f')return lit('false');
+    if(c==='n')return lit('null');
+    if(c==="'")err("Use aspas duplas (\"), não aspas simples (')",i);
+    if(c==='/')err('Comentários não são permitidos em JSON',i);
+    if(c===','||c===']'||c==='}'||c===':')err('Valor ausente antes de "'+c+'"',i);
+    err('Caractere inesperado "'+c+'"',i);
+  }
+  function obj(){
+    i++;ws();
+    if(s[i]==='}'){i++;return;}
+    for(;;){
+      ws();
+      if(i>=n)err('Fim inesperado: objeto não foi fechado com "}"',n);
+      if(s[i]==='}')err('Vírgula sobrando antes de "}"',lastComma);
+      if(s[i]!=='"'){
+        if(s[i]==="'")err("Chaves precisam de aspas duplas (\"), não simples (')",i);
+        err('Chave deve ser um texto entre aspas duplas',i);
+      }
+      str();ws();
+      if(s[i]!==':')err(i>=n?'Fim inesperado: falta ":" após a chave':'Esperado ":" após a chave',i);
+      i++;val();ws();
+      if(s[i]===','){lastComma=i;i++;continue;}
+      if(s[i]==='}'){i++;return;}
+      if(i>=n)err('Fim inesperado: objeto não foi fechado com "}"',n);
+      err('Esperado "," ou "}" depois do valor (falta uma vírgula?)',i);
+    }
+  }
+  function arr(){
+    i++;ws();
+    if(s[i]===']'){i++;return;}
+    for(;;){
+      ws();
+      if(s[i]===']')err('Vírgula sobrando antes de "]"',lastComma);
+      val();ws();
+      if(s[i]===','){lastComma=i;i++;continue;}
+      if(s[i]===']'){i++;return;}
+      if(i>=n)err('Fim inesperado: lista não foi fechada com "]"',n);
+      err('Esperado "," ou "]" depois do valor (falta uma vírgula?)',i);
+    }
+  }
+  var lastComma=0;
+  try{
+    ws();
+    if(i>=n)return {ok:false,empty:true};
+    val();ws();
+    if(i<n)err('Conteúdo extra depois do fim do JSON',i);
+    return {ok:true};
+  }catch(e){
+    if(e&&e.msg){var lc=lineCol(s,e.pos);return {ok:false,msg:e.msg,pos:e.pos,line:lc.line,col:lc.col};}
+    throw e;
+  }
+}
+function lineCol(s,pos){
+  var line=1,last=-1;
+  for(var k=0;k<pos&&k<s.length;k++){if(s[k]==='\n'){line++;last=k;}}
+  return {line:line,col:pos-last};
+}
+
+var SETS={min:'abcdefghijklmnopqrstuvwxyz',mai:'ABCDEFGHIJKLMNOPQRSTUVWXYZ',num:'0123456789',sim:'!@#$%&*()-_=+[]{};:,.?/<>~^'};
+var AMB='Il1O0o|`\'"';
+function buildPool(o){
+  var pools=[];
+  ['min','mai','num','sim'].forEach(function(k){
+    if(!o[k])return;
+    var chars=SETS[k];
+    if(o.amb)chars=chars.split('').filter(function(c){return AMB.indexOf(c)<0;}).join('');
+    if(chars)pools.push(chars);
+  });
+  return pools;
+}
+function randInt(max,rnd){
+  /* rejeição para evitar viés de módulo */
+  var lim=Math.floor(4294967296/max)*max,b=new Uint32Array(1);
+  do{rnd(b);}while(b[0]>=lim);
+  return b[0]%max;
+}
+function genPassword(len,o,rnd){
+  rnd=rnd||function(b){crypto.getRandomValues(b);};
+  var pools=buildPool(o);
+  if(!pools.length)return '';
+  var all=pools.join(''),out=[],k;
+  for(k=0;k<pools.length&&out.length<len;k++)out.push(pools[k][randInt(pools[k].length,rnd)]);
+  while(out.length<len)out.push(all[randInt(all.length,rnd)]);
+  for(k=out.length-1;k>0;k--){var j=randInt(k+1,rnd),t=out[k];out[k]=out[j];out[j]=t;}
+  return out.join('');
+}
+var COMUNS=['password','senha','123456','12345678','123456789','qwerty','abc123','111111','senha123','admin','letmein','iloveyou','000000','qwertyuiop'];
+function strength(pw){
+  if(!pw)return {bits:0,level:-1};
+  var pool=0;
+  if(/[a-z]/.test(pw))pool+=26;
+  if(/[A-Z]/.test(pw))pool+=26;
+  if(/[0-9]/.test(pw))pool+=10;
+  if(/[^a-zA-Z0-9]/.test(pw))pool+=30;
+  var eff=0,seen={};
+  for(var k=0;k<pw.length;k++){
+    var c=pw[k];
+    if(k>0&&c===pw[k-1])continue;
+    eff+=seen[c]?0.5:1;seen[c]=1;
+  }
+  var bits=eff*Math.log2(Math.max(pool,2));
+  if(COMUNS.indexOf(pw.toLowerCase())>=0)bits=Math.min(bits,10);
+  var level=bits<28?0:bits<36?1:bits<60?2:bits<80?3:4;
+  return {bits:Math.round(bits),level:level};
+}
+</script>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id);};
+  function safe(fn){try{return fn();}catch(e){return null;}}
+
+  /* ---------- abas ---------- */
+  var tabs={senhas:$('tab-senhas'),json:$('tab-json')},panels={senhas:$('painel-senhas'),json:$('painel-json')};
+  function showTab(name){
+    if(!tabs[name])name='senhas';
+    for(var k in tabs){tabs[k].setAttribute('aria-selected',k===name);tabs[k].tabIndex=k===name?0:-1;panels[k].hidden=k!==name;}
+  }
+  Object.keys(tabs).forEach(function(k){
+    tabs[k].addEventListener('click',function(){showTab(k);safe(function(){history.replaceState(null,'','#'+k);});});
+    tabs[k].addEventListener('keydown',function(e){
+      if(e.key==='ArrowRight'||e.key==='ArrowLeft'){var o=k==='senhas'?'json':'senhas';showTab(o);tabs[o].focus();}
+    });
+  });
+  showTab(location.hash.slice(1));
+  window.addEventListener('hashchange',function(){showTab(location.hash.slice(1));});
+
+  /* ---------- copiar ---------- */
+  function copiar(texto,btn){
+    var original=btn.textContent;
+    function feito(ok){btn.textContent=ok?'Copiado':'Não foi possível copiar';setTimeout(function(){btn.textContent=original;},1400);}
+    function fallback(){
+      var ta=document.createElement('textarea');ta.value=texto;ta.style.cssText='position:fixed;opacity:0';
+      document.body.appendChild(ta);ta.select();
+      var ok=false;try{ok=document.execCommand('copy');}catch(e){}
+      document.body.removeChild(ta);feito(ok);
+    }
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(texto).then(function(){feito(true);},fallback);
+    }else fallback();
+  }
+
+  /* ---------- senhas ---------- */
+  var senha=$('senha'),tam=$('tam'),tamNum=$('tamNum');
+  var opts={min:$('optMin'),mai:$('optMai'),num:$('optNum'),sim:$('optSim'),amb:$('optAmb')};
+  var NOMES=['Muito fraca','Fraca','Razoável','Forte','Muito forte'];
+  var CORES=['var(--bad)','var(--bad)','var(--warn)','var(--good)','var(--good)'];
+  function lerOpts(){var o={};for(var k in opts)o[k]=opts[k].checked;return o;}
+  function medir(){
+    var r=strength(senha.value),segs=$('segs').children;
+    for(var k=0;k<5;k++)segs[k].style.background=(r.level>=0&&k<=r.level)?CORES[r.level]:'';
+    $('forcaTxt').textContent=r.level<0?'-':NOMES[r.level];
+    $('forcaBits').textContent=r.level<0?'Sem senha':'≈ '+r.bits+' bits de entropia · '+senha.value.length+' caracteres';
+  }
+  function gerar(){
+    var o=lerOpts();
+    if(!o.min&&!o.mai&&!o.num&&!o.sim){opts.min.checked=true;o.min=true;}
+    var n=Math.max(4,Math.min(128,parseInt(tam.value,10)||20));
+    senha.value=genPassword(n,o);
+    medir();
+  }
+  tam.addEventListener('input',function(){tamNum.value=tam.value;gerar();});
+  tamNum.addEventListener('input',function(){
+    var v=parseInt(tamNum.value,10);
+    if(v>=4&&v<=128){tam.value=v;gerar();}
+  });
+  tamNum.addEventListener('blur',function(){
+    var v=Math.max(4,Math.min(128,parseInt(tamNum.value,10)||20));
+    tamNum.value=v;tam.value=v;gerar();
+  });
+  for(var k in opts)opts[k].addEventListener('change',gerar);
+  senha.addEventListener('input',medir);
+  $('novaSenha').addEventListener('click',gerar);
+  $('copiarSenha').addEventListener('click',function(){if(senha.value)copiar(senha.value,this);});
+  gerar();
+
+  /* ---------- JSON ---------- */
+  var ta=$('json'),back=$('back'),gutter=$('gutter'),editor=$('editor'),status=$('status');
+  var LH=20,erroAtual=null;
+  var EX_OK='{"nome":"Ana Souza","idade":31,"ativo":true,"endereco":{"cidade":"Recife","uf":"PE"},"tags":["admin","financeiro"],"ultimoLogin":null}';
+  var EX_ERRO='{\n  "nome": "Ana Souza",\n  "idade": 31\n  "ativo": true,\n  "tags": ["admin", "financeiro",]\n}';
+  function esc(t){return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function bytes(s){return new Blob([s]).size;}
+  function tamanho(b){return b<1024?b+' B':(b/1024).toFixed(b<10240?2:1).replace('.',',')+' KB';}
+
+  function desenhar(){
+    var t=ta.value,r=checkJSON(t),lines=t.split('\n');
+    erroAtual=r.ok||r.empty?null:r;
+    /* gutter */
+    var g=[];
+    for(var i=0;i<lines.length;i++)g.push('<span'+(erroAtual&&erroAtual.line===i+1?' class="bad"':'')+'>'+(i+1)+'</span>');
+    gutter.innerHTML=g.join('\n');
+    /* fundo com destaque */
+    if(erroAtual){
+      var p=erroAtual.pos,ch=t.charAt(p),mark;
+      if(ch===''||ch==='\n'||ch==='\r'){mark='<mark> </mark>';ch='';}else mark='<mark>'+esc(ch)+'</mark>';
+      var antes=t.slice(0,p),depois=t.slice(p+(ch?1:0));
+      var ini=antes.lastIndexOf('\n')+1,fimRel=depois.indexOf('\n');
+      var fim=fimRel<0?depois.length:fimRel;
+      back.innerHTML=esc(antes.slice(0,ini))+'<span class="eline">'+esc(antes.slice(ini))+mark+esc(depois.slice(0,fim))+'</span>'+esc(depois.slice(fim))+'\n';
+    }else back.innerHTML=esc(t)+'\n';
+    editor.classList.toggle('bad',!!erroAtual);
+    sync();
+    /* status */
+    status.className='status';
+    if(r.empty){status.innerHTML='<span class="meta">Cole ou digite um JSON. A validação acontece enquanto você escreve.</span>';}
+    else if(r.ok){
+      status.className='status ok';
+      var v=JSON.parse(t),tipo=Array.isArray(v)?'lista com '+v.length+' item'+(v.length===1?'':'s'):(v&&typeof v==='object'?'objeto com '+Object.keys(v).length+' chave'+(Object.keys(v).length===1?'':'s'):'valor simples');
+      status.innerHTML='<div class="row"><span><span class="pill">JSON válido</span><span class="meta">'+tipo+' · '+tamanho(bytes(t))+' · '+lines.length+' linha'+(lines.length===1?'':'s')+'</span></span></div>';
+    }else{
+      status.className='status err';
+      var linha=lines[r.line-1]||'',c=r.col-1,ini2=Math.max(0,c-40),trecho=linha.slice(ini2,ini2+80);
+      var pad=new Array(c-ini2+1).join(' ');
+      status.innerHTML='<div class="row"><span><span class="pill">Erro de sintaxe</span><span class="meta">linha '+r.line+', coluna '+r.col+' (posição '+r.pos+')</span></span><button class="btn" id="irErro" type="button">Ir para o erro</button></div>'
+        +'<p class="msg">'+esc(r.msg)+'.</p>'
+        +'<pre>'+esc(trecho)+'\n'+pad+'<span class="caret">^</span></pre>';
+      $('irErro').addEventListener('click',irParaErro);
+    }
+  }
+  function sync(){
+    back.scrollTop=ta.scrollTop;back.scrollLeft=ta.scrollLeft;
+    gutter.scrollTop=ta.scrollTop;
+  }
+  function irParaErro(){
+    if(!erroAtual)return;
+    ta.focus();
+    ta.setSelectionRange(erroAtual.pos,Math.min(erroAtual.pos+1,ta.value.length));
+    ta.scrollTop=Math.max(0,(erroAtual.line-1)*LH-ta.clientHeight/2);
+    sync();
+  }
+  function indentacao(){var v=$('indent').value;return v==='tab'?'\t':parseInt(v,10);}
+  function formatar(){
+    var r=checkJSON(ta.value);
+    if(!r.ok){if(!r.empty)irParaErro();return false;}
+    ta.value=JSON.stringify(JSON.parse(ta.value),null,indentacao());
+    desenhar();return true;
+  }
+  function minificar(){
+    var r=checkJSON(ta.value);
+    if(!r.ok){if(!r.empty)irParaErro();return;}
+    var antes=bytes(ta.value);
+    ta.value=JSON.stringify(JSON.parse(ta.value));
+    desenhar();
+    var depois=bytes(ta.value);
+    if(antes>depois)status.querySelector('.meta').textContent+=' · economizou '+tamanho(antes-depois)+' ('+Math.round((1-depois/antes)*100)+'%)';
+  }
+  ta.addEventListener('input',desenhar);
+  ta.addEventListener('scroll',sync);
+  ta.addEventListener('paste',function(){
+    if(!$('autoColar').checked)return;
+    setTimeout(function(){if(checkJSON(ta.value).ok)formatar();},0);
+  });
+  $('btnFormatar').addEventListener('click',formatar);
+  $('btnMinificar').addEventListener('click',minificar);
+  $('indent').addEventListener('change',function(){if(checkJSON(ta.value).ok)formatar();});
+  $('btnCopiarJson').addEventListener('click',function(){if(ta.value)copiar(ta.value,this);});
+  $('btnLimpar').addEventListener('click',function(){ta.value='';desenhar();ta.focus();});
+  $('exOk').addEventListener('click',function(){ta.value=EX_OK;desenhar();});
+  $('exErro').addEventListener('click',function(){ta.value=EX_ERRO;desenhar();});
+  ta.value=EX_OK;desenhar();
+})();
+</script>
+</body>
+</html>
